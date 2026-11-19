@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hiero-ledger/hiero-hederium/internal/infrastructure/config"
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +27,9 @@ var mandatoryEnv = map[string]string{
 	"OPERATOR_KEY_MAIN": fakeKey,
 }
 
-// fullFile sets every key, with numbers quoted the way the Helm chart renders them.
+// fullFile sets every key that may be in a file, with numbers quoted the way the
+// Helm chart renders them. The operator key is a secret and comes from the
+// environment only.
 const fullFile = `
 application:
   version: "9.9.9"
@@ -35,7 +38,6 @@ server:
 hedera:
   network: "previewnet"
   operatorId: "0.0.2002"
-  operatorKey: "` + fakeKey + `"
   chainId: "0x129"
   hbarBudget: "1000"
 mirrorNode:
@@ -115,6 +117,7 @@ func TestLoad_EnvironmentOnlyUsesRelayNamesAndDefaults(t *testing.T) {
 
 func TestLoad_FileOnly(t *testing.T) {
 	isolate(t)
+	t.Setenv("OPERATOR_KEY_MAIN", fakeKey)
 
 	cfg, err := config.LoadFrom(writeFile(t, fullFile))
 	require.NoError(t, err)
@@ -144,6 +147,7 @@ func TestLoad_StrongestSourceWins(t *testing.T) {
 	dir := writeFile(t, fullFile)
 	load := func(t *testing.T) *config.Config {
 		t.Helper()
+		t.Setenv("OPERATOR_KEY_MAIN", fakeKey)
 		cfg, err := config.LoadFrom(dir)
 		require.NoError(t, err)
 		return cfg
@@ -320,7 +324,11 @@ func TestLoad_MissingMandatorySettingIsNamed(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, cfg)
 			assert.Contains(t, err.Error(), missing+" is mandatory")
-			assert.Contains(t, err.Error(), key+" in config.yaml")
+			if missing == "OPERATOR_KEY_MAIN" {
+				assert.NotContains(t, err.Error(), "config.yaml", "a secret is not offered a place in the file")
+			} else {
+				assert.Contains(t, err.Error(), key+" in config.yaml")
+			}
 			for other := range keys {
 				if other != missing {
 					assert.NotContains(t, err.Error(), other+" is mandatory")
@@ -455,14 +463,112 @@ func TestLoad_BadValueInFileNamesTheKey(t *testing.T) {
 }
 
 func TestLoad_KeyWithoutAValueInFileCountsAsNotSet(t *testing.T) {
-	isolate(t)
-	setEnv(t, mandatoryEnv)
-	t.Setenv("OPERATOR_KEY_MAIN", "")
+	for _, file := range []string{
+		"hedera:\n  operatorKey:\nserver:\n  port:\n",
+		"hedera:\n  operatorKey: \"\"\nserver:\n  port: \"\"\n",
+	} {
+		isolate(t)
+		setEnv(t, mandatoryEnv)
+		t.Setenv("OPERATOR_KEY_MAIN", "")
 
-	_, err := config.LoadFrom(writeFile(t, "hedera:\n  operatorKey:\nserver:\n  port:\n"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "OPERATOR_KEY_MAIN is mandatory")
-	assert.NotContains(t, err.Error(), "server.port")
+		_, err := config.LoadFrom(writeFile(t, file))
+		require.Error(t, err, file)
+		assert.Contains(t, err.Error(), "OPERATOR_KEY_MAIN is mandatory", file)
+		assert.NotContains(t, err.Error(), "refused", "an empty key is not a secret: %q", file)
+		assert.NotContains(t, err.Error(), "server.port", file)
+	}
+}
+
+func TestLoad_OperatorKeyInFileIsRefused(t *testing.T) {
+	file := "hedera:\n  operatorKey: \"" + fakeKey + "\"\n"
+
+	t.Run("even when the environment sets it too", func(t *testing.T) {
+		isolate(t)
+		setEnv(t, mandatoryEnv)
+
+		cfg, err := config.LoadFrom(writeFile(t, file))
+		require.Error(t, err)
+		assert.Nil(t, cfg)
+		assert.Contains(t, err.Error(), "hedera.operatorKey in config.yaml is refused")
+		assert.Contains(t, err.Error(), "set the OPERATOR_KEY_MAIN environment variable")
+		assert.NotContains(t, err.Error(), fakeKey)
+	})
+
+	t.Run("without the environment it is not also reported as missing", func(t *testing.T) {
+		isolate(t)
+		setEnv(t, mandatoryEnv)
+		t.Setenv("OPERATOR_KEY_MAIN", "")
+
+		_, err := config.LoadFrom(writeFile(t, file))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "hedera.operatorKey in config.yaml is refused")
+		assert.NotContains(t, err.Error(), "is mandatory")
+	})
+
+	t.Run("a list or map in its place is refused too", func(t *testing.T) {
+		isolate(t)
+		setEnv(t, mandatoryEnv)
+		t.Setenv("OPERATOR_KEY_MAIN", "")
+
+		_, err := config.LoadFrom(writeFile(t, "hedera:\n  operatorKey:\n    - "+fakeKey+"\n"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "hedera.operatorKey in config.yaml is refused")
+		assert.NotContains(t, err.Error(), fakeKey)
+		assert.NotContains(t, err.Error(), "must be a single value", "the file is not read for a secret")
+	})
+}
+
+func TestLoad_OperatorKeyFromHederiumVariables(t *testing.T) {
+	for _, name := range []string{"HEDERA_OPERATORKEY", "HEDERA.OPERATORKEY"} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			setEnv(t, mandatoryEnv)
+			t.Setenv("OPERATOR_KEY_MAIN", "")
+			t.Setenv(name, fakeKey)
+
+			cfg, err := config.LoadFrom(noFile(t))
+			require.NoError(t, err)
+			assert.Equal(t, fakeKey, cfg.Hedera.OperatorKey.Reveal())
+		})
+	}
+}
+
+// The files in the repository must load once the secrets come from the
+// environment, so none of them may hold an operator key.
+func TestRepositoryFiles_HoldNoOperatorKey(t *testing.T) {
+	root := repositoryRoot(t)
+
+	t.Run("configs/config.yaml", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("OPERATOR_KEY_MAIN", fakeKey)
+
+		_, err := config.LoadFrom(filepath.Join(root, "configs"))
+		require.NoError(t, err)
+	})
+
+	t.Run("charts/values.yaml", func(t *testing.T) {
+		values := viper.New()
+		values.SetConfigFile(filepath.Join(root, "charts", "values.yaml"))
+		require.NoError(t, values.ReadInConfig())
+
+		assert.True(t, values.IsSet("config.hedera.network"), "the chart's config section is where it was")
+		assert.False(t, values.IsSet("config.hedera.operatorKey"))
+	})
+}
+
+// repositoryRoot finds the directory holding go.mod above the test's directory.
+func repositoryRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	require.NoError(t, err)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		require.NotEqual(t, dir, parent, "go.mod not found")
+		dir = parent
+	}
 }
 
 func TestLoad_ReadsConfigsDirectoryOfTheWorkingDirectory(t *testing.T) {
@@ -470,6 +576,7 @@ func TestLoad_ReadsConfigsDirectoryOfTheWorkingDirectory(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(root, "configs"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "configs", "config.yaml"), []byte(fullFile), 0o600))
+	t.Setenv("OPERATOR_KEY_MAIN", fakeKey)
 
 	original, err := os.Getwd()
 	require.NoError(t, err)
