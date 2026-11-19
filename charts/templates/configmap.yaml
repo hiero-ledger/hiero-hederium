@@ -17,7 +17,6 @@ data:
     hedera:
       network: {{ .Values.config.hedera.network | quote }}
       operatorId: {{ .Values.config.hedera.operatorId | quote }}
-      operatorKey: {{ .Values.config.hedera.operatorKey | quote }}
       chainId: {{ .Values.config.hedera.chainId | quote }}
       hbarBudget: {{ .Values.config.hedera.hbarBudget | int64 }}
     

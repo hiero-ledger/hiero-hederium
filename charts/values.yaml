@@ -48,7 +48,22 @@ serviceAccount:
   automount: true
   annotations: {}
   name: ""
-  
+
+# Name of a Kubernetes Secret, created outside this chart, that holds the
+# operator credentials as environment variables: OPERATOR_KEY_MAIN, and
+# OPERATOR_ID_MAIN, which overrides config.hedera.operatorId. Hederium does not
+# start without OPERATOR_KEY_MAIN. Create it before installing:
+#   kubectl create secret generic hederium-operator \
+#     --from-literal=OPERATOR_ID_MAIN=0.0.1234 \
+#     --from-literal=OPERATOR_KEY_MAIN=<operator private key>
+# Same name and meaning as existingSecret in the relay's chart.
+existingSecret: ""
+
+# More environment from existing Secrets or ConfigMaps, as in the relay's chart.
+extraEnvFrom: []
+# - secretRef:
+#     name: "{{ .Release.Name }}-env"
+
 # Application configuration
 config:
   environment: "development"
@@ -62,7 +77,7 @@ config:
   hedera:
     network: "testnet"
     operatorId: "0.0.1466"
-    operatorKey: "302e020100300506032b6570042204206bb5ca5c9a33b8a12e2d962fe14587fa40e92306e9c39bcd2bb62951100d7248"
+    # The operator key is never kept here: put it in the Secret named by existingSecret.
     chainId: "0x128"
     hbarBudget: 1000
   
