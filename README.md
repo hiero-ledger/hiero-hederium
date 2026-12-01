@@ -39,17 +39,19 @@ Hederium is designed to implement the Hashio protocol in Go, offering high perfo
 
 ## Building and Running
 
+The server needs an operator account and its private key. The key is read from the environment only; see [Secrets](docs/configuration.md#secrets).
+
 ### Local Development
 
 ```bash
-go run ./cmd/server/main.go
+OPERATOR_ID_MAIN=<account id> OPERATOR_KEY_MAIN=<operator private key> go run ./cmd/server/main.go
 ```
 
 ### Using Docker
 
 ```bash
 docker build -t hederium .
-docker run hederium
+docker run -e OPERATOR_ID_MAIN=<account id> -e OPERATOR_KEY_MAIN=<operator private key> hederium
 ```
 
 ## Testing

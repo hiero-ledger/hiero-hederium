@@ -42,9 +42,14 @@ docker build -t hederium:latest ../
 
 ### 3. Install the Helm Chart
 
+The server needs the operator account and key, which come from a Secret (see [Operator Key](#operator-key)):
+
 ```bash
 # From the root of the repository
-helm install hederium ./charts
+kubectl create secret generic hederium-operator \
+  --from-literal=OPERATOR_ID_MAIN=<account id> \
+  --from-literal=OPERATOR_KEY_MAIN=<operator private key>
+helm install hederium ./charts --set existingSecret=hederium-operator
 ```
 
 ### 4. Access the Application
@@ -91,7 +96,7 @@ The chart never holds the operator private key. Create a Secret with the operato
 
 ```bash
 kubectl create secret generic hederium-operator \
-  --from-literal=OPERATOR_ID_MAIN=0.0.1234 \
+  --from-literal=OPERATOR_ID_MAIN=<account id> \
   --from-literal=OPERATOR_KEY_MAIN=<operator private key>
 helm install hederium ./charts --set existingSecret=hederium-operator
 ```
@@ -110,6 +115,8 @@ To override default values, create a custom values file:
 ```yaml
 # custom-values.yaml
 replicaCount: 3
+# The Secret with OPERATOR_ID_MAIN and OPERATOR_KEY_MAIN; see Operator Key above.
+existingSecret: hederium-operator
 config:
   environment: "production"
   hedera:

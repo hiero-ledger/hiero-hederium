@@ -17,8 +17,9 @@ An environment variable that is set but empty counts as not set.
 
 The operator private key is read from the environment only, as in the relay. If `configs/config.yaml` has a value for `hedera.operatorKey`, the server does not start, even when `OPERATOR_KEY_MAIN` is also set: the file is committed to the repository, copied into the Docker image and rendered into the Helm chart's ConfigMap, so a key in it is readable by anyone who can read those.
 
-- **Locally:** export `OPERATOR_KEY_MAIN` in your shell, or keep it in a `.env` file, which git ignores, and load it with `set -a; . ./.env; set +a`.
+- **Locally:** export `OPERATOR_ID_MAIN` and `OPERATOR_KEY_MAIN` in your shell, or keep them in a `.env` file, which git ignores, and load it with `set -a; . ./.env; set +a`.
 - **With the Helm chart:** create a Kubernetes Secret with `OPERATOR_ID_MAIN` and `OPERATOR_KEY_MAIN` and name it in `existingSecret`. See the [chart README](../charts/README.md#operator-key).
+- **With Docker:** pass both with `-e`, e.g. `docker run -e OPERATOR_ID_MAIN=<account id> -e OPERATOR_KEY_MAIN=<operator private key> hederium`.
 - **In CI:** every pull request is scanned with [gitleaks](https://github.com/gitleaks/gitleaks).
 
 ## Settings
