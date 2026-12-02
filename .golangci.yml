@@ -29,7 +29,6 @@ linters:
     gosec:
       excludes:
         - G115
-        - G101
     staticcheck:
       checks:
         - all

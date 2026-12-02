@@ -42,9 +42,14 @@ docker build -t hederium:latest ../
 
 ### 3. Install the Helm Chart
 
+The server needs the operator account and key, which come from a Secret (see [Operator Key](#operator-key)):
+
 ```bash
 # From the root of the repository
-helm install hederium ./charts
+kubectl create secret generic hederium-operator \
+  --from-literal=OPERATOR_ID_MAIN=<account id> \
+  --from-literal=OPERATOR_KEY_MAIN=<operator private key>
+helm install hederium ./charts --set existingSecret=hederium-operator
 ```
 
 ### 4. Access the Application
@@ -85,6 +90,24 @@ minikube service hederium --url
 | `config.environment` | Application environment | `development` |
 | `config.hedera.network` | Hedera network | `testnet` |
 
+### Operator Key
+
+The chart never holds the operator private key. Create a Secret with the operator credentials before installing, and name it in `existingSecret`:
+
+```bash
+kubectl create secret generic hederium-operator \
+  --from-literal=OPERATOR_ID_MAIN=<account id> \
+  --from-literal=OPERATOR_KEY_MAIN=<operator private key>
+helm install hederium ./charts --set existingSecret=hederium-operator
+```
+
+The Secret's entries become environment variables of the container. `OPERATOR_ID_MAIN` overrides `config.hedera.operatorId`. Without `OPERATOR_KEY_MAIN` the server does not start. More variables can come from other Secrets or ConfigMaps through `extraEnvFrom`. Both values have the same name and meaning as in the relay's chart.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `existingSecret` | Secret holding `OPERATOR_KEY_MAIN` and `OPERATOR_ID_MAIN` | `""` |
+| `extraEnvFrom` | More `envFrom` sources for the container | `[]` |
+
 ### Custom Values
 
 To override default values, create a custom values file:
@@ -92,6 +115,8 @@ To override default values, create a custom values file:
 ```yaml
 # custom-values.yaml
 replicaCount: 3
+# The Secret with OPERATOR_ID_MAIN and OPERATOR_KEY_MAIN; see Operator Key above.
+existingSecret: hederium-operator
 config:
   environment: "production"
   hedera:

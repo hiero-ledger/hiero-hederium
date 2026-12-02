@@ -13,6 +13,15 @@ Each setting is looked up in four places. The first one that has a value wins:
 
 An environment variable that is set but empty counts as not set.
 
+## Secrets
+
+The operator private key is read from the environment only, as in the relay. If `configs/config.yaml` has a value for `hedera.operatorKey`, the server does not start, even when `OPERATOR_KEY_MAIN` is also set: the file is committed to the repository, copied into the Docker image and rendered into the Helm chart's ConfigMap, so a key in it is readable by anyone who can read those.
+
+- **Locally:** export `OPERATOR_ID_MAIN` and `OPERATOR_KEY_MAIN` in your shell, or keep them in a `.env` file, which git ignores, and load it with `set -a; . ./.env; set +a`.
+- **With the Helm chart:** create a Kubernetes Secret with `OPERATOR_ID_MAIN` and `OPERATOR_KEY_MAIN` and name it in `existingSecret`. See the [chart README](../charts/README.md#operator-key).
+- **With Docker:** pass both with `-e`, e.g. `docker run -e OPERATOR_ID_MAIN=<account id> -e OPERATOR_KEY_MAIN=<operator private key> hederium`.
+- **In CI:** every pull request is scanned with [gitleaks](https://github.com/gitleaks/gitleaks).
+
 ## Settings
 
 | Relay variable | Hederium variable | YAML key | Default | Description |
@@ -21,7 +30,7 @@ An environment variable that is set but empty counts as not set.
 | `CHAIN_ID` | `HEDERA_CHAINID` | `hedera.chainId` | none, mandatory | Chain ID, in decimal (`296`) or hex (`0x128`) |
 | `MIRROR_NODE_URL` | `MIRRORNODE_BASEURL` | `mirrorNode.baseUrl` | none, mandatory | Base URL of the Mirror Node REST API (`http` or `https`), without `/api/v1`. A trailing `/` is ignored |
 | `OPERATOR_ID_MAIN` | `HEDERA_OPERATORID` | `hedera.operatorId` | none, mandatory | Operator account ID |
-| `OPERATOR_KEY_MAIN` | `HEDERA_OPERATORKEY` | `hedera.operatorKey` | none, mandatory | Operator private key. Never printed or logged |
+| `OPERATOR_KEY_MAIN` | `HEDERA_OPERATORKEY` | refused, see [Secrets](#secrets) | none, mandatory | Operator private key. Environment only; never printed or logged |
 | `MIRROR_NODE_TIMEOUT` | `MIRRORNODE_TIMEOUTSECONDS` | `mirrorNode.timeoutSeconds` | 10 seconds | Timeout of a Mirror Node request, above zero. See [Units](#units) |
 | `SERVER_PORT` | `SERVER_PORT` | `server.port` | `7546` | HTTP port, 1 to 65535 |
 | `LOG_LEVEL` | `LOGGING_LEVEL` | `logging.level` | `trace` | `trace`, `debug`, `info`, `warn`, `error`, `fatal` or `silent`. See [Log levels](#log-levels) |
@@ -80,7 +89,7 @@ export OPERATOR_KEY_MAIN=<operator private key>
 ./hederium
 ```
 
-The same settings in `configs/config.yaml`:
+The same settings in `configs/config.yaml`, with the key still in the environment (`export OPERATOR_KEY_MAIN=<operator private key>`):
 
 ```yaml
 application:
@@ -92,7 +101,6 @@ server:
 hedera:
   network: "testnet"
   operatorId: "0.0.1234"
-  operatorKey: "<operator private key>"
   chainId: "0x128"
 
 mirrorNode:

@@ -99,10 +99,13 @@ type Cache struct {
 }
 
 // setting names one value: its path in config.yaml and, where the relay has the
-// same setting, the relay's environment variable for it.
+// same setting, the relay's environment variable for it. A secret is read from
+// the environment only, as in the relay: config.yaml is committed, copied into
+// images and rendered into a ConfigMap, so a value for it there is refused.
 type setting struct {
-	key   string
-	relay string
+	key    string
+	relay  string
+	secret bool
 }
 
 var (
@@ -111,7 +114,7 @@ var (
 	hederaNetwork       = setting{key: "hedera.network", relay: "HEDERA_NETWORK"}
 	hederaChainID       = setting{key: "hedera.chainId", relay: "CHAIN_ID"}
 	hederaOperatorID    = setting{key: "hedera.operatorId", relay: "OPERATOR_ID_MAIN"}
-	hederaOperatorKey   = setting{key: "hedera.operatorKey", relay: "OPERATOR_KEY_MAIN"}
+	hederaOperatorKey   = setting{key: "hedera.operatorKey", relay: "OPERATOR_KEY_MAIN", secret: true}
 	hederaHbarBudget    = setting{key: "hedera.hbarBudget"}
 	mirrorNodeBaseURL   = setting{key: "mirrorNode.baseUrl", relay: "MIRROR_NODE_URL"}
 	mirrorNodeTimeout   = setting{key: "mirrorNode.timeoutSeconds", relay: "MIRROR_NODE_TIMEOUT"}
@@ -249,6 +252,9 @@ type found struct {
 // find returns the strongest value set for s. Values are never put in error
 // messages: a secret pasted into the wrong setting must not be echoed.
 func (r *resolver) find(s setting) (found, bool) {
+	if s.secret {
+		r.refuseInFile(s)
+	}
 	if raw, ok := r.env(s.relay); ok {
 		return found{raw: raw, source: s.relay, relay: true}, true
 	}
@@ -256,6 +262,9 @@ func (r *resolver) find(s setting) (found, bool) {
 		if raw, ok := r.env(name); ok {
 			return found{raw: raw, source: name}, true
 		}
+	}
+	if s.secret {
+		return found{}, false
 	}
 	if !r.file.IsSet(s.key) {
 		return found{}, false
@@ -267,6 +276,19 @@ func (r *resolver) find(s setting) (found, bool) {
 		return found{}, false
 	}
 	return found{raw: raw, source: source}, raw != ""
+}
+
+// refuseInFile reports a secret written in config.yaml, even when the
+// environment also sets it: the file still holds the secret. A key without a
+// value is not a secret and passes.
+func (r *resolver) refuseInFile(s setting) {
+	if !r.file.IsSet(s.key) {
+		return
+	}
+	if raw, ok := scalarText(r.file.Get(s.key)); ok && raw == "" {
+		return
+	}
+	r.problem("%s in config.yaml is refused: a secret must not be kept in a file; remove it and set the %s environment variable", s.key, s.envName())
 }
 
 func (r *resolver) env(name string) (string, bool) {
@@ -315,7 +337,11 @@ func (r *resolver) text(s setting, def string) string {
 func (r *resolver) need(s setting) (found, bool) {
 	before := len(r.problems)
 	f, ok := r.find(s)
-	if !ok && len(r.problems) == before {
+	switch {
+	case ok || len(r.problems) > before:
+	case s.secret:
+		r.problem("%s is mandatory: set the %s environment variable", s.envName(), s.envName())
+	default:
 		r.problem("%s is mandatory: set the %s environment variable or %s in config.yaml", s.envName(), s.envName(), s.key)
 	}
 	return f, ok
